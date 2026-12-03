@@ -15,6 +15,8 @@
 
 アプリ内の設定は SmsForwarder の UI を adb で操作して入れる（アプリの保存領域には root なしで書けないため）。
 既にある Sender / Rule は作り直さない。
+インストール中に Play プロテクトの「有害なアプリ」警告が出たら「インストールする」を自動で選ぶ。
+PIN（画面ロック）を求められたときだけ人を呼んで、入力されるまで待つ。
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -38,7 +41,7 @@ WEB_PARAMS = ("token={token}&device=[device_mark]&sim=[card_slot]&from=[from]"
               "&body=[org_content]&received_at=[receive_time]")
 CONFIG = Path.home() / "Dropbox/.config/sms-forwarder/provision.json"
 SHEETS_CLI = Path.home() / ".claude/skills/google-workspace/scripts/sheets_cli.py"
-PERMS = ["RECEIVE_SMS", "READ_SMS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS",
+PERMS = ["RECEIVE_SMS", "READ_SMS", "SEND_SMS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS",
          "READ_CALL_LOG", "READ_CONTACTS", "POST_NOTIFICATIONS"]
 
 
@@ -227,7 +230,8 @@ class Ui:
             b = list(map(int, re.findall(r"\d+", attr(n, "bounds"))))
             res.append({"text": attr(n, "text"), "desc": attr(n, "content-desc"),
                         "id": attr(n, "resource-id").split("/")[-1], "b": b,
-                        "clickable": attr(n, "clickable") == "true", "checked": attr(n, "checked") == "true"})
+                        "clickable": attr(n, "clickable") == "true", "checked": attr(n, "checked") == "true",
+                        "focused": attr(n, "focused") == "true"})
         return res
 
     def find(self, pat: str, nodes: list[dict] | None = None) -> dict | None:
@@ -267,6 +271,11 @@ class Ui:
             last = None
             for _ in range(tries):
                 ns = self.nodes()
+                if allow := self.find("^permission_allow_button$", ns):
+                    # スイッチを入れた直後にアプリが Android の権限ダイアログを出すことがある（転送に要る権限なので許可）
+                    self.tap_node(allow, 2)
+                    log("権限ダイアログ: 許可")
+                    ns = self.nodes()
                 n = self.find(pat, ns)
                 bar = self.find("^tabs$|^btn_save$", ns)  # 下部タブか保存ボタンの上までが見えている範囲
                 bottom = bar["b"][1] if bar else self.h * 0.85
@@ -289,6 +298,14 @@ class Ui:
             if n["text"].replace("&amp;", "&") == value:
                 return
             self.tap_node(n, 1 + i)
+            if not (self.find(pat) or {}).get("focused"):
+                # 複数行の欄は中央を押してもフォーカスが移らない端末がある（C5 RMX3511 の Params 欄）。
+                # 移らないまま流し込むと前の欄を消して上書きするので、左上を押し直す
+                b = n["b"]
+                self.adb.sh(f"input tap {b[0] + 80} {b[1] + 50}")
+                time.sleep(1 + i)
+                if not (self.find(pat) or {}).get("focused"):
+                    continue
             self.adb.sh("am broadcast -a ADB_CLEAR_TEXT", check=False)
             self.adb.sh(f"am broadcast -a ADB_INPUT_B64 --es msg '{b64}'", check=False)
             time.sleep(1)
@@ -326,6 +343,9 @@ class Ui:
             ns = self.nodes()
             n = next((n for n in ns if n["desc"] and r.fullmatch(n["desc"])), None)
             if not n:
+                self.leave_notification_settings(ns)
+                if self.find("^md_buttonDefaultPositive$|^cb_ignore$|^permission_allow_button$", ns):  # 遅れて出たダイアログ・ヒント
+                    self.dismiss_dialogs()
                 time.sleep(1.5)
                 continue
             # 見出しに同じ名前が出ていればそのタブにいる。タブの文字ラベルは大きさ 0 で残ることがあるので除く
@@ -333,6 +353,27 @@ class Ui:
                 return  # もうそのタブにいる
             self.tap_node(n, 2)
         raise RuntimeError("タブを開けない: " + pat)
+
+    def leave_notification_settings(self, ns: list[dict]) -> None:
+        """初回起動時、アプリが端末の「通知を許可」画面を前に出すことがある（Realme で確認）。
+        通知は転送の常駐に要るのでオンにして、アプリへ戻る"""
+        focus = self.adb.sh("dumpsys window | grep mCurrentFocus", check=False)
+        if PKG in focus:
+            return
+        if not self.find("通知を許可|Allow notifications|すべての.*通知|All .*notifications", ns):
+            if "com.android.settings" in focus:  # 通知画面から外れて設定アプリに残っている
+                self.adb.sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1", check=False)
+                time.sleep(3)
+                self.dismiss_dialogs()
+            return
+        sw = next((m for m in ns if m["id"] in ("switch_widget", "switchWidget", "switch")), None)
+        if sw and sw["text"] in ("オフ", "OFF", "Off") or sw and not sw["checked"] and sw["text"] not in ("オン", "ON", "On"):
+            self.tap_node(sw, 1.5)
+            log("通知を許可: オン")
+        # 戻るキーだと設定アプリの前の画面（開発者オプション等）へ行くので、アプリを前に出し直す
+        self.adb.sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1", check=False)
+        time.sleep(3)
+        self.dismiss_dialogs()
 
     def dismiss_dialogs(self) -> None:
         """同意ダイアログとヒントのカルーセルを閉じる。カルーセルは少し遅れて出るので、
@@ -342,6 +383,10 @@ class Ui:
             ns = self.nodes()
             if n := self.find("md_buttonDefaultPositive", ns):
                 self.tap_node(n, 2)
+                quiet = 0
+            elif n := self.find("^permission_allow_button$", ns):  # Android の権限ダイアログ（転送に要る権限）
+                self.tap_node(n, 2)
+                log("権限ダイアログ: 許可")
                 quiet = 0
             elif n := self.find("cb_ignore", ns):
                 if not n["checked"]:
@@ -429,6 +474,47 @@ def require_wifi(adb: Adb) -> None:
     log("Wi-Fi 接続 OK")
 
 
+def run_install(adb: Adb, *args: str) -> None:
+    """adb install を走らせ、その間に端末に出る Play プロテクトの警告を見張る。
+    「有害なアプリをブロックしました」は 詳細 → インストールする を押して進める。
+    続けて PIN などの画面ロック解除を求められたら、人が入力するまで待つ（PIN はこちらで打たない）"""
+    err: list[Exception] = []
+    t = threading.Thread(target=lambda: _try(err, adb.run, *args), daemon=True)
+    t.start()
+    ui, asked = None, False
+    while t.is_alive():
+        t.join(2)
+        if not t.is_alive():
+            break
+        focus = adb.sh("dumpsys window | grep mCurrentFocus", check=False)
+        if "PlayProtect" in focus:
+            ui = ui or Ui(adb)
+            ns = ui.nodes()
+            go = next((n for n in ns if re.search(r"(インストールする|Install anyway)$", n["text"])), None)
+            if go:
+                # リンクは説明文の最終行にあり、要素は説明文全体なので左下寄りを押す
+                b = go["b"]
+                adb.sh(f"input tap {b[0] + 100} {b[3] - 30}")
+                log("Play プロテクトの警告: 「インストールする」を選んだ")
+            elif ui.find("詳細|More details", ns):
+                ui.tap("詳細|More details", 2, required=False)
+        elif re.search(r"Keyguard|Bouncer|ConfirmDeviceCredential|ConfirmLock", focus) or \
+                'password="true"' in adb.sh("uiautomator dump /sdcard/ui.xml >/dev/null && cat /sdcard/ui.xml",
+                                            check=False):
+            if not asked:
+                log("\a★ スマホで PIN（画面ロック）の入力を求められています。人が入力してください。入力されるまで待ちます")
+                asked = True
+    if err:
+        raise err[0]
+
+
+def _try(err: list, f, *a) -> None:
+    try:
+        f(*a)
+    except Exception as e:  # スレッドの例外を呼び出し側へ渡す
+        err.append(e)
+
+
 def install_apk(adb: Adb, apk: Path, allow_unverified: bool) -> None:
     key = "verifier_verify_adb_installs"
     old = adb.sh(f"settings get global {key}").strip()
@@ -439,12 +525,12 @@ def install_apk(adb: Adb, apk: Path, allow_unverified: bool) -> None:
         log("Play プロテクトの USB インストール検査を一時的にオフ")
     try:
         try:
-            adb.run("install", str(apk))
+            run_install(adb, "install", str(apk))
         except RuntimeError as e:
             if "DEPRECATED_SDK_VERSION" not in str(e):
                 raise
             # Android 14 以降は古い targetSdk のアプリを拒む（ADBKeyBoard が該当）
-            adb.run("install", "--bypass-low-target-sdk-block", str(apk))
+            run_install(adb, "install", "--bypass-low-target-sdk-block", str(apk))
     except RuntimeError as e:
         if "VERIFICATION_FAILURE" in str(e):
             sys.exit("Play プロテクトにインストールを止められました（端末に「有害なアプリ」と出ます）。\n"
@@ -466,7 +552,50 @@ def install(adb: Adb, allow_unverified: bool) -> None:
     log(f"インストール完了: {tag}")
 
 
+def wait_unlocked(adb: Adb) -> None:
+    """画面ロック中なら人を呼んで、PIN で解除されるまで待つ（PIN はこちらで打たない）"""
+    asked = False
+    while "isKeyguardShowing=true" in adb.sh("dumpsys window | grep isKeyguardShowing", check=False):
+        if not asked:
+            log("\a★ スマホがロックされています。PIN を入力して解除してください。解除されるまで待ちます")
+            asked = True
+        time.sleep(3)
+    if asked:
+        log("ロック解除を確認")
+
+
+def allow_shell_grants(adb: Adb) -> None:
+    """Realme / OPPO（ColorOS）は開発者オプションの「認可の監視を無効化」をオンにして再起動するまで、
+    adb から権限付与も設定の書き込みもできない。オンにして再起動し、ロック解除を待つ"""
+    probe = f"pm grant {PKG} android.permission.READ_PHONE_STATE"
+    if subprocess.run([adb.bin, "-s", adb.serial, "shell", probe], capture_output=True).returncode == 0:
+        return
+    ui = Ui(adb)
+    adb.sh("am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+    time.sleep(2)
+    t = ui.scroll_to("認可の監視を無効化|権限の監視を無効化|Disable permission monitoring")
+    ns = ui.nodes()
+    t = ui.find("認可の監視を無効化|権限の監視を無効化|Disable permission monitoring", ns) or t
+    cy = (t["b"][1] + t["b"][3]) / 2
+    sw = min((m for m in ns if m["id"] in ("switch_widget", "switchWidget")),
+             key=lambda m: abs((m["b"][1] + m["b"][3]) / 2 - cy), default=None)
+    if not sw:
+        sys.exit("開発者オプションの「認可の監視を無効化」のスイッチが見つかりません。手でオンにして再起動してから再実行してください")
+    if sw["text"] not in ("オン", "ON", "On"):
+        ui.tap_node(sw, 2)
+    log("開発者オプション「認可の監視を無効化」: オン。反映のため再起動する")
+    adb.run("reboot")
+    time.sleep(20)
+    adb.run("wait-for-device")
+    while adb.sh("getprop sys.boot_completed", check=False).strip() != "1":
+        time.sleep(3)
+    wait_unlocked(adb)
+    if subprocess.run([adb.bin, "-s", adb.serial, "shell", probe], capture_output=True).returncode != 0:
+        sys.exit("再起動後も adb から権限を付与できません")
+
+
 def grant(adb: Adb) -> None:
+    allow_shell_grants(adb)
     for p in PERMS:
         adb.sh(f"pm grant {PKG} android.permission.{p}", check=False)
     for op in ("ACCESS_RESTRICTED_SETTINGS", "RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND"):
@@ -482,11 +611,20 @@ class small_font:
 
     def __enter__(self):
         self.old = self.adb.sh("settings get system font_scale").strip()
-        self.adb.sh("settings put system font_scale 0.85")
+        try:
+            self.adb.sh("settings put system font_scale 0.85")
+        except RuntimeError:
+            # Realme などは開発者オプションの「権限の監視を無効化」をしないと shell が WRITE_SETTINGS を持てない。
+            # 文字サイズは探しやすくするための補助なので、変えられなければそのまま進める
+            log(f"文字サイズを変えられないのでそのまま進める（現在 {self.old}）")
+            self.old = None
+            return self
         time.sleep(2)
         return self
 
     def __exit__(self, *exc):
+        if self.old is None:
+            return
         if self.old in ("", "null"):
             self.adb.sh("settings delete system font_scale", check=False)
         else:
