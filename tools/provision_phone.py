@@ -253,7 +253,9 @@ class Ui:
 
     def swipe(self, up: bool = True) -> None:
         # 大きく振ると慣性で目当ての欄を飛び越えるので、画面の 4 割ずつゆっくり動かす
-        x, a, b = self.w // 2, int(self.h * 0.7), int(self.h * 0.3)
+        # 中央で振るとスライダー（重複フィルタ・リトライ等）を掴んで画面が動かず「端に着いた」と誤判定するので、
+        # スライダーの無い左の見出し側で振る（端すぎると戻るジェスチャーになるので 1 割内側）
+        x, a, b = int(self.w * 0.1), int(self.h * 0.7), int(self.h * 0.3)
         self.adb.sh(f"input swipe {x} {a if up else b} {x} {b if up else a} 800")
         time.sleep(1)
 
@@ -377,7 +379,12 @@ class adb_keyboard:
             install_apk(self.adb, apk, self.allow)
             log("ADBKeyBoard をインストール")
         self.old = self.adb.sh("settings get secure default_input_method").strip()
-        self.adb.sh(f"ime enable {ADB_IME}", check=False)
+        # 入れた直後は IME の登録が間に合わず enable が空振りするので、有効一覧に載るまで待つ
+        for _ in range(10):
+            self.adb.sh(f"ime enable {ADB_IME}", check=False)
+            if ADB_IME in self.adb.sh("ime list -s"):
+                break
+            time.sleep(1)
         self.adb.sh(f"ime set {ADB_IME}")
         time.sleep(1)
         return self
