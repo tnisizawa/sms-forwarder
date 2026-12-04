@@ -632,7 +632,44 @@ class small_font:
         log(f"文字サイズを元に戻した: {self.old}")
 
 
+def wake(adb: Adb) -> None:
+    """画面を点けてスワイプだけのロックを外す。PIN のロックは人を呼んで待つ"""
+    adb.sh("input keyevent KEYCODE_WAKEUP", check=False)
+    time.sleep(1)
+    adb.sh("wm dismiss-keyguard", check=False)
+    time.sleep(1)
+    wait_unlocked(adb)
+
+
+class screen_awake:
+    """画面が消えるまでの時間が短い端末（C11 RMX3933 は 15 秒）は、インストールの間にスリープしてロックがかかり、
+    アプリの画面を操作できなくなる。作業中だけ 30 分に延ばして戻す"""
+    def __init__(self, adb: Adb):
+        self.adb = adb
+
+    def __enter__(self):
+        self.old = self.adb.sh("settings get system screen_off_timeout").strip()
+        try:
+            self.adb.sh("settings put system screen_off_timeout 1800000")
+        except RuntimeError:
+            # Realme は「権限の監視を無効化」前だと書けない。操作の直前に wake() で起こすので、そのまま進める
+            log(f"画面が消えるまでの時間を変えられないのでそのまま進める（現在 {self.old}）")
+            self.old = None
+        wake(self.adb)
+        return self
+
+    def __exit__(self, *exc):
+        if self.old is None:
+            return
+        if self.old in ("", "null"):
+            self.adb.sh("settings delete system screen_off_timeout", check=False)
+        else:
+            self.adb.sh(f"settings put system screen_off_timeout {self.old}", check=False)
+        log(f"画面が消えるまでの時間を元に戻した: {self.old}")
+
+
 def configure(adb: Adb, device: str, sims: dict[int, str], token: str, url: str, allow_unverified: bool) -> None:
+    wake(adb)
     with small_font(adb), adb_keyboard(adb, allow_unverified):
         _configure(adb, device, sims, token, url)
 
@@ -744,10 +781,11 @@ def main() -> None:
 
     require_wifi(adb)
     token, url = forwarder_settings(cfg)
-    install(adb, a.allow_unverified)
-    grant(adb)
-    before = len(device_log_rows(cfg, device))
-    configure(adb, device, sims, token, url, a.allow_unverified)
+    with screen_awake(adb):
+        install(adb, a.allow_unverified)
+        grant(adb)
+        before = len(device_log_rows(cfg, device))
+        configure(adb, device, sims, token, url, a.allow_unverified)
     after = device_log_rows(cfg, device)
     if len(after) <= before:
         sys.exit("Test 送信が log に届いていません。スマホのネットワークと Sender の URL を確認してください")
