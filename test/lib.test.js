@@ -805,3 +805,65 @@ test('addLabel_ reuses an existing parent label for nested labels', () => {
   addLabel_('message-2', 'SMS/home');
   assert.deepEqual(created, ['SMS/work', 'SMS/home']);
 });
+
+const hex16 = (s) => Array.from(s, (c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+
+test('mailHeading_ keeps the sender number for a normal SMS', () => {
+  const { mailHeading_ } = loadLib();
+  const h = mailHeading_({ from: '090-1111', device: 'C6', sim: 'す', body: 'hello' });
+  assert.equal(h.subject, '[SMS] 090-1111');
+  assert.equal(h.anchorKey, '090_1111');
+});
+
+test('mailHeading_ marks an empty message from a 940 + 13 digit id as MMS', () => {
+  const { mailHeading_ } = loadLib();
+  const h = mailHeading_({ from: '9400281796364984', device: 'C6', sim: 'す', body: '' });
+  assert.equal(h.subject, '[SMS] MMS C6 す');
+  // 番号は毎回変わるので、スレッドの記録は端末と SIM ごとに 1 つだけ持つ
+  assert.equal(h.anchorKey, 'MMS_' + hex16('C6 す'));
+});
+
+test('mailHeading_ treats a whitespace-only body as empty', () => {
+  const { mailHeading_ } = loadLib();
+  assert.equal(mailHeading_({ from: '9400281796364984', device: 'C1', sim: 'I', body: ' \n' }).subject, '[SMS] MMS C1 I');
+});
+
+test('mailHeading_ keeps a 940 id as SMS when it has a body', () => {
+  const { mailHeading_ } = loadLib();
+  assert.equal(mailHeading_({ from: '9400281796364984', device: 'C1', sim: 'I', body: 'x' }).subject, '[SMS] 9400281796364984');
+});
+
+test('mailHeading_ keeps an empty message from an ordinary number as SMS', () => {
+  const { mailHeading_ } = loadLib();
+  assert.equal(mailHeading_({ from: '08012345678', device: 'C1', sim: 'I', body: '' }).subject, '[SMS] 08012345678');
+});
+
+test('sendMail_ sends an MMS notice with the [SMS] MMS subject', () => {
+  const raws = [];
+  const props = {};
+  const { sendMail_ } = loadApp({
+    Utilities: {
+      Charset: { UTF_8: 'UTF-8' },
+      base64Encode: encodeBase64,
+      base64EncodeWebSafe: (v) => Buffer.from(v, 'utf8').toString('base64url'),
+    },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: (k) => props[k] ?? null,
+      setProperty: (k, v) => { props[k] = v; },
+    }) },
+    Gmail: { Users: {
+      Messages: {
+        send: (req) => { raws.push(req.raw); return { id: 'm1', threadId: 't-1' }; },
+        get: () => ({ payload: { headers: [] } }),
+      },
+      Labels: { list: () => ({ labels: [] }), create: () => ({ id: 'l' }) },
+    } },
+  });
+  sendMail_({ from: '9400281796364984', device: 'C6', sim: 'す', body: '' }, {
+    MAIL_TO: 'me@example.com', LABEL_MODE: 'none',
+  });
+  const mime = Buffer.from(raws[0], 'base64url').toString('utf8');
+  const subject = mime.match(/^Subject: =\?UTF-8\?B\?(.+?)\?=/m)[1];
+  assert.equal(Buffer.from(subject, 'base64').toString('utf8'), '[SMS] MMS C6 す');
+  assert.deepEqual(Object.keys(props), ['MAIL_THREAD_MMS_' + hex16('C6 す')]);
+});
