@@ -130,6 +130,21 @@ function buildMultipartMime_(to, subject, plain, html, boundary, encodeBase64) {
   ].join('\r\n');
 }
 
+// 件名とスレッド記録のキーを決める。
+// MMS は端末に本文が届かず、送信元も「940＋連番＋UNIX時刻」の毎回違う ID になる。
+// 件名を「[SMS] MMS 端末 SIM」にそろえて Gmail フィルタで拾えるようにし、スレッド記録も端末と SIM ごとに 1 つにする。
+// [SMS] を残すのは、件名の [SMS] で転送メールを見分けている既存のフィルタから外れないため。
+function mailHeading_(sms) {
+  var from = String(sms.from || '');
+  if (/^940\d{13}$/.test(from) && !String(sms.body || '').trim()) {
+    var place = String(sms.device || '') + ' ' + String(sms.sim || '');
+    var hex = '';
+    for (var i = 0; i < place.length; i++) hex += ('000' + place.charCodeAt(i).toString(16)).slice(-4);
+    return { subject: '[SMS] MMS ' + place, anchorKey: 'MMS_' + hex };
+  }
+  return { subject: '[SMS] ' + from, anchorKey: from.replace(/[^A-Za-z0-9]/g, '_') };
+}
+
 function resolveLabelName_(sms, settings) {
   var mode = String(settings.LABEL_MODE || 'sim').trim().toLowerCase();
   var name = '';

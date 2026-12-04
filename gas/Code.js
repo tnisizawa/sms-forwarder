@@ -136,8 +136,9 @@ function loadRules_() {
 
 function sendMail_(sms, settings) {
   var recipient = settings.MAIL_TO || Session.getEffectiveUser().getEmail();
-  // 件名は送信元だけ。同じ番号からのメールが Gmail で 1 スレッドにまとまる
-  var subject = '[SMS] ' + sms.from;
+  // 件名は送信元だけ。同じ番号からのメールが Gmail で 1 スレッドにまとまる（MMS は [SMS] MMS 端末 SIM）
+  var heading = mailHeading_(sms);
+  var subject = heading.subject;
   var lines = [
     '送信元: ' + sms.from,
     '端末  : ' + sms.device,
@@ -147,7 +148,7 @@ function sendMail_(sms, settings) {
     sms.body,
   ];
   var props = PropertiesService.getScriptProperties();
-  var anchorFrom = String(sms.from).replace(/[^A-Za-z0-9]/g, '_');
+  var anchorFrom = heading.anchorKey;
   var threadId = props.getProperty('MAIL_THREAD_' + anchorFrom);
   var anchorId = props.getProperty('MAIL_MSG_' + anchorFrom);
   var mime = buildTextMime_(recipient, subject, lines.join('\n'), encodeBase64_,
