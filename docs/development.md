@@ -66,4 +66,5 @@ python tools/provision_phone.py --device C4 --sim1 A --sim2 B   # 名前を直�
 - `clasp create` / `clasp pull` の直後は `appsscript.json` の `timeZone` が PC の滞在地に
   汚染されることがあります。`Asia/Tokyo` へ戻してから push してください
 - バージョンを上げるときは `gas/lib.js` の `VERSION` と `CHANGELOG.md` を同じ番号で更新します
+  （リリースの手順は [CONTRIBUTING](../CONTRIBUTING.md)）
 - コミットには実トークン・実 URL・スプレッドシート ID を含めません
