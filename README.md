@@ -113,6 +113,7 @@ Google 側を先に済ませると、スマホ側の入力値がすべて入っ�
 
 - [シート仕様](docs/SHEETS_SPEC.md) / [運用仕様](docs/OPERATIONS.md): settings・log・filter の各列と動作の正本
 - [開発者向け](docs/development.md): clasp でのデプロイとテスト
+- [CONTRIBUTING](CONTRIBUTING.md): 変更の進め方とリリース手順
 - [CHANGELOG](CHANGELOG.md)
 - [旧手順: MacroDroid](docs/legacy/macrodroid.md): 有料化前に使っていた端末側アプリの設定。参考として残しています
 
