@@ -11,7 +11,7 @@
     {"ledger_spreadsheet": "<台帳ID>", "ledger_sheet": "TelNo",
      "forwarder_spreadsheet": "<settings シートのあるスプシID>"}
   台帳は A 列 = SIM 名、D 列 = 電話番号、F 列 = 端末名
-- スプシの読み取りは google-workspace スキルの sheets_cli.py を使う
+- スプシの読み取りは google-workspace スキルの sheets_rest.py を使う
 
 アプリ内の設定は SmsForwarder の UI を adb で操作して入れる（アプリの保存領域には root なしで書けないため）。
 既にある Sender / Rule は作り直さない。
@@ -40,7 +40,7 @@ SENDER_NAME = "gas-sms"
 WEB_PARAMS = ("token={token}&device=[device_mark]&sim=[card_slot]&from=[from]"
               "&body=[org_content]&received_at=[receive_time]")
 CONFIG = Path.home() / "Dropbox/.config/sms-forwarder/provision.json"
-SHEETS_CLI = Path.home() / ".claude/skills/google-workspace/scripts/sheets_cli.py"
+SHEETS_CLI = Path.home() / ".claude/skills/google-workspace/scripts/sheets_rest.py"
 PERMS = ["RECEIVE_SMS", "READ_SMS", "SEND_SMS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS",
          "READ_CALL_LOG", "READ_CONTACTS", "POST_NOTIFICATIONS"]
 
