@@ -42,7 +42,7 @@ test('README distinguishes the separately distributed Android app from this pack
 test('docs retain the clasp identity example and the existing-deployment update path', () => {
   const development = read('docs/development.md');
   assert.equal(development.includes('.clasp.json.example'), true);
-  assert.equal(development.includes('clasp deploy -i <deploymentId>'), true);
+  assert.equal(development.includes('clasp update-deployment <deploymentId>'), true);
   assert.equal(read('docs/updating.md').includes('既存デプロイの更新'), true);
   assert.equal(read('README.md').includes('settings'), true);
 });
