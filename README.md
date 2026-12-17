@@ -14,6 +14,7 @@ Android (SmsForwarder) --POST--> GAS Web アプリ --> Gmail 送信
 
 - **複数台・複数 SIM をひとつの Gmail に集約**: 端末が何台あっても宛先は 1 つ。どの端末・どの SIM に届いたかはメールに残る
 - **送信元番号ごとにスレッド化**: 同じ番号からの SMS は 1 つのスレッドにまとまり、履歴を追いやすい
+- **本文が先頭**: 送信元などは本文の下にまとめるので、Gmail の一覧やスマホの通知に SMS の中身がそのまま出る
 - **Gmail ラベルを自動付与**: SIM 名・端末名・固定名から選んで、`SMS/xxx` のようにネストして整理できる
 - **フィルターで取捨選択**: 送信元・本文・端末・SIM を正規表現で allow / deny できる
 - **全件ログ**: 受信した SMS と、通した・捨てたの判定理由をスプレッドシートに記録する
@@ -111,7 +112,7 @@ Google 側を先に済ませると、スマホ側の入力値がすべて入っ�
 
 仕様・開発:
 
-- [シート仕様](docs/SHEETS_SPEC.md) / [運用仕様](docs/OPERATIONS.md): settings・log・filter の各列と動作の正本
+- [シート仕様](docs/SHEETS_SPEC.md) / [運用仕様](docs/OPERATIONS.md): settings・log・filter の各列と動作の正本。転送メールの形式（件名・本文）は運用仕様にあります
 - [開発者向け](docs/development.md): clasp でのデプロイとテスト
 - [CONTRIBUTING](CONTRIBUTING.md): 変更の進め方とリリース手順
 - [CHANGELOG](CHANGELOG.md)

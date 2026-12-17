@@ -31,14 +31,30 @@ npm test          # Node のユニットテスト（VM 上で gas/*.js を実行
 clasp push        # 開発版のバインドスクリプトへ反映（HEAD）
 ```
 
-push しただけでは公開 URL に反映されません。公開デプロイへ載せるときは:
+push しただけでは公開 URL に反映されません（スマホが送る先は版を固定した公開デプロイで、HEAD ではないため）。
+公開デプロイへ載せるときは:
 
 ```bash
-clasp deployments                    # デプロイ ID を確認
-clasp deploy -i <deploymentId>       # 既存デプロイを新バージョンへ更新
+clasp list-deployments                                  # @HEAD と、版付きの公開デプロイ（例 @24）が出る
+clasp update-deployment <deploymentId> -d "変更内容"     # 既存デプロイを新バージョンへ更新（URL は変わらない）
 ```
 
 「新しいデプロイ」は URL が変わるため、運用中は既存デプロイの更新だけを使います。
+
+更新の前後で次を確かめます。
+
+- 本番の ID は、settings シートの「ウェブアプリURL」に入っている ID と同じものです。版付きのデプロイが複数あるときは、これで見分けます
+- 更新前に、公開中の版の `appsscript.json` の `webapp`（実行ユーザー・アクセス権）がローカルと同じか比べます。
+  `clasp clone <scriptId> <版番号> --rootDir <一時フォルダ>` で公開版だけを取り出せます。欠けた manifest で版を作ると、ID が同じでも公開 URL が 404 になることがあります
+- 更新後、デプロイの数が増えていないこと、ID が同じこと、版番号が上がったことを `clasp list-deployments` で確かめます
+- 公開 URL を GET で開いて `{"ok":true,"service":"sms-forwarder"}` が返れば応答は正常です。最後に実 SMS を 1 通送って、メールの形を確かめます
+- 戻すときは `clasp update-deployment <deploymentId> -V <前の版番号>` です
+
+### メールの形を変えるとき
+
+利用者は件名で Gmail フィルタを組んでいます（`[SMS]` を含むかどうかで転送メールを見分ける、`[SMS] MMS` をアーカイブする、など）。
+件名（[OPERATIONS](OPERATIONS.md)「転送メールの形式」）は変えないでください。本文の並びは変えてもフィルタに影響しにくいですが、
+変えたときは CHANGELOG に書いて、本文の語句で絞っているフィルタがないか利用者が確かめられるようにします。
 
 ## 端末を adb でまとめて設定する
 
