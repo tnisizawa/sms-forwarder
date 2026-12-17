@@ -860,10 +860,53 @@ test('sendMail_ sends an MMS notice with the [SMS] MMS subject', () => {
     } },
   });
   sendMail_({ from: '9400281796364984', device: 'C6', sim: 'す', body: '' }, {
-    MAIL_TO: 'me@example.com', LABEL_MODE: 'none',
+    MAIL_TO: 'me@example.com', LABEL_MODE: 'sim', LABEL_PREFIX: 'SMS',
   });
   const mime = Buffer.from(raws[0], 'base64url').toString('utf8');
   const subject = mime.match(/^Subject: =\?UTF-8\?B\?(.+?)\?=/m)[1];
   assert.equal(Buffer.from(subject, 'base64').toString('utf8'), '[SMS] MMS C6 す');
   assert.deepEqual(Object.keys(props), ['MAIL_THREAD_MMS_' + hex16('C6 す')]);
+});
+
+test('mailBody_ puts the message first and the details under a signature separator', () => {
+  const { mailBody_ } = loadLib();
+  const body = mailBody_({
+    from: '090-1111', device: 'C6', sim: 'す', body: '認証コードは 123456 です。', receivedAt: '2026-12-17 10:23:45',
+  });
+  assert.equal(body, [
+    '認証コードは 123456 です。',
+    '',
+    '-- ',
+    '送信元: 090-1111',
+    '端末: C6 / SIM: す',
+    '受信: 2026-12-17 10:23:45',
+  ].join('\n'));
+});
+
+test('mailBody_ shows a note instead of a blank top for an MMS notice', () => {
+  const { mailBody_ } = loadLib();
+  const body = mailBody_({ from: '9400281796364984', device: 'C1', sim: 'I', body: ' \n', receivedAt: 't' });
+  assert.match(body, /^（MMS：本文は端末で確認してください）\n\n-- \n送信元: 9400281796364984\n/);
+});
+
+test('sendMail_ sends the message before the details', () => {
+  const raws = [];
+  const { sendMail_ } = loadApp({
+    Utilities: {
+      Charset: { UTF_8: 'UTF-8' },
+      base64Encode: encodeBase64,
+      base64EncodeWebSafe: (v) => Buffer.from(v, 'utf8').toString('base64url'),
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty: () => {} }) },
+    Gmail: { Users: {
+      Messages: { send: (req) => { raws.push(req.raw); return { id: 'm1' }; } },
+      Labels: { list: () => ({ labels: [] }), create: () => ({ id: 'l' }) },
+    } },
+  });
+  sendMail_({ from: '090-1111', device: 'C6', sim: 'a', body: 'hello', receivedAt: 'r' }, {
+    MAIL_TO: 'me@example.com', LABEL_MODE: 'sim', LABEL_PREFIX: 'SMS',
+  });
+  const mime = Buffer.from(raws[0], 'base64url').toString('utf8');
+  const text = mime.slice(mime.indexOf('\r\n\r\n') + 4);
+  assert.match(text, /^hello\r\n\r\n-- \r\n送信元: 090-1111\r\n/);
 });

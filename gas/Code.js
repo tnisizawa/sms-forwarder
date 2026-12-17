@@ -139,19 +139,11 @@ function sendMail_(sms, settings) {
   // 件名は送信元だけ。同じ番号からのメールが Gmail で 1 スレッドにまとまる（MMS は [SMS] MMS 端末 SIM）
   var heading = mailHeading_(sms);
   var subject = heading.subject;
-  var lines = [
-    '送信元: ' + sms.from,
-    '端末  : ' + sms.device,
-    'SIM   : ' + sms.sim,
-    '受信  : ' + sms.receivedAt,
-    '',
-    sms.body,
-  ];
   var props = PropertiesService.getScriptProperties();
   var anchorFrom = heading.anchorKey;
   var threadId = props.getProperty('MAIL_THREAD_' + anchorFrom);
   var anchorId = props.getProperty('MAIL_MSG_' + anchorFrom);
-  var mime = buildTextMime_(recipient, subject, lines.join('\n'), encodeBase64_,
+  var mime = buildTextMime_(recipient, subject, mailBody_(sms), encodeBase64_,
     anchorId ? { inReplyTo: anchorId, references: anchorId } : null);
   var request = { raw: encodeRaw_(mime) };
   if (threadId) request.threadId = threadId;
