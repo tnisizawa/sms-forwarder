@@ -10,7 +10,10 @@
 - 個人の設定は ~/Dropbox/.config/sms-forwarder/provision.json（リポジトリに置かない）
     {"ledger_spreadsheet": "<台帳ID>", "ledger_sheet": "TelNo",
      "forwarder_spreadsheet": "<settings シートのあるスプシID>"}
-  台帳は A 列 = SIM 名、D 列 = 電話番号、F 列 = 端末名
+  台帳は A 列 = SIM 名、D 列 = 電話番号、F 列 = 端末名、G 列 = SIM を挿している端末
+  （G が - なら F と同じ端末。G が空なら F が太字のときだけ F に挿さっている）
+- SIM に番号が書かれておらず読めないスロットは、台帳でその端末に挿さっている SIM のうち
+  残りが 1 枚だけならそれを当てる
 - スプシの読み取りは google-workspace スキルの sheets_rest.py を使う
 
 アプリ内の設定は SmsForwarder の UI を adb で操作して入れる（アプリの保存領域には root なしで書けないため）。
@@ -154,14 +157,49 @@ def sheets(*args: str) -> list[dict]:
     return json.loads(r.stdout)
 
 
-def ledger_lookup(cfg: dict, numbers: list[str]) -> dict[str, list[str]]:
-    rows = sheets("-s", cfg["ledger_spreadsheet"], "read", "--sheet", cfg["ledger_sheet"], "--range", "A1:H400")
-    hit = {}
-    for r in rows:
-        v = r["values"] + [""] * 8
-        if norm_tel(v[3]) in numbers:
-            hit[norm_tel(v[3])] = v
-    return hit
+def ledger_rows(cfg: dict) -> list[tuple[list[str], bool]]:
+    """台帳の行（A〜H の表示値）と、F 列（スマホ）が太字か。
+    太字は書式なので値だけの sheets_rest.py では読めず、sheets_cli._service を import して読む
+    （スキル外から import してよい関数。google-workspace の references/script-callers.md）"""
+    sys.path.insert(0, str(SHEETS_CLI.parent))
+    import sheets_cli  # noqa: E402
+    res = sheets_cli._service().spreadsheets().get(
+        spreadsheetId=cfg["ledger_spreadsheet"], ranges=[f"'{cfg['ledger_sheet']}'!A1:H400"],
+        includeGridData=True,
+        fields="sheets.data.rowData.values(formattedValue,effectiveFormat.textFormat.bold,textFormatRuns)",
+    ).execute()
+    out = []
+    for r in res["sheets"][0]["data"][0].get("rowData", []):
+        cells = r.get("values", []) + [{}] * 8
+        f = cells[5]
+        bold = bool(f.get("effectiveFormat", {}).get("textFormat", {}).get("bold")) or \
+            any(run.get("format", {}).get("bold") for run in f.get("textFormatRuns", []))
+        out.append(([c.get("formattedValue", "") for c in cells[:8]], bold))
+    return out
+
+
+def placed_in(v: list[str], f_bold: bool) -> str:
+    """台帳の行の SIM が挿さっている端末。G 列に端末名があればそちら、- なら F と同じ端末、
+    G が空なら F が太字のときだけ F（太字でない F は持ち主の端末で、挿さっているとは限らない）"""
+    f, g = v[5].strip(), v[6].strip()
+    if g and g != "-":
+        return g
+    return f if g == "-" or f_bold else ""
+
+
+def fill_unread(device: str, names: dict[int, str], unread: list[int],
+                rows: list[tuple[list[str], bool]]) -> tuple[dict[int, str], list[str]]:
+    """番号を読めなかったスロットの SIM 名を台帳から決める。
+    台帳でその端末に挿さっている SIM のうち、まだどのスロットにも当てていないものが
+    読めなかったスロットと同じ 1 枚だけなら、それを当てる。決められなければ warn を返す"""
+    rest = [v[0].strip() for v, b in rows
+            if device and v[0].strip() and placed_in(v, b) == device and v[0].strip() not in names.values()]
+    if len(unread) == 1 and len(rest) == 1:
+        log(f"SIM{unread[0] + 1}: 台帳で {device} に挿さっている残りの SIM -> {rest[0]}")
+        return {unread[0]: rest[0]}, []
+    left = ", ".join(rest) or "なし"
+    return {}, [f"SIM{s + 1} の番号を読めず、台帳からも決められない（{device or '?'} の残りの SIM: {left}）"
+                for s in unread]
 
 
 def forwarder_settings(cfg: dict) -> tuple[str, str]:
@@ -178,24 +216,33 @@ def identify(adb: Adb, cfg: dict | None) -> tuple[str, dict[int, str], list[str]
     by_sub = line1_numbers(adb, [sub for _, sub in slots])
     nums = {slot: norm_tel(by_sub[sub]) for slot, sub in slots}
     warn = []
-    hit = ledger_lookup(cfg, [n for n in nums.values() if n]) if cfg else {}
-    names, devices = {}, set()
+    rows = ledger_rows(cfg) if cfg else []
+    hit = {norm_tel(v[3]): v for v, _ in rows if norm_tel(v[3])}
+    names, devices, unread = {}, set(), []
     for slot, n in nums.items():
-        v = hit.get(n)
+        v = hit.get(n) if n else None
         if v:
             # F 列 = スマホ、G 列 = SIM。G に端末名があれば SIM はそちらに挿さっている（- は F と同じ端末）
             dev = v[6] if v[6] not in ("", "-") else v[5]
             names[slot] = v[0]
             devices.add(dev)
             log(f"SIM{slot + 1}: {n} -> 台帳 {v[0]}（{v[7]} 端末 {dev}）")
+        elif not n:
+            log(f"SIM{slot + 1}: 番号を読めず")
+            unread.append(slot)
         else:
-            log(f"SIM{slot + 1}: {n or '番号を読めず'} -> 台帳に無し")
+            log(f"SIM{slot + 1}: {n} -> 台帳に無し")
             warn.append(f"SIM{slot + 1} が台帳に無い")
     devices.discard("")
     devices.discard("-")
     if len(devices) > 1:
         warn.append("SIM ごとに台帳の端末名が違う: " + ", ".join(sorted(devices)))
-    return (sorted(devices)[0] if devices else ""), names, warn
+    device = sorted(devices)[0] if devices else ""
+    if unread:
+        got, w = fill_unread(device if len(devices) == 1 else "", names, unread, rows)
+        names.update(got)
+        warn += w
+    return device, names, warn
 
 
 # ---------- UI 操作 ----------
