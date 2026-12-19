@@ -51,6 +51,17 @@ test('judge_ accepts all messages when there are no allow rules', () => {
   assert.equal(judge_({ body: 'hello' }, []).pass, true);
 });
 
+test('judge_ rejects an empty or whitespace-only body before any rule', () => {
+  const { judge_ } = loadLib();
+  const allow = [{ type: 'allow', field: 'from', pattern: '.' }];
+  for (const body of ['', ' \n\t', null]) {
+    const result = judge_({ from: '9400281796364984', body }, allow);
+    assert.equal(result.pass, false);
+    assert.equal(result.reason, 'empty-body');
+  }
+  assert.equal(judge_({ from: '1', body: 'x' }, []).pass, true);
+});
+
 test('judge_ accepts a matching allow rule', () => {
   const { judge_ } = loadLib();
   const result = judge_({ body: 'Your code is 1234' }, [

@@ -14,6 +14,10 @@ function simName_(raw) {
 }
 
 function judge_(sms, rules) {
+  // 本文が空（空白・改行だけを含む）のものは MMS の着信通知など。filter より先に捨てる
+  if (sms.body !== undefined && String(sms.body || '').trim() === '') {
+    return { pass: false, reason: 'empty-body' };
+  }
   var allows = rules.filter(function (r) { return r.type === 'allow'; });
   var denies = rules.filter(function (r) { return r.type === 'deny'; });
 

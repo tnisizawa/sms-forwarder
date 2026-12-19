@@ -6,7 +6,7 @@
 |---|---|---|
 | SmsForwarder のログに `{"ok":false,"error":"unauthorized"}` | `token` が `settings` の「合言葉*」と違う | Sender の Web params の `token=` を手順メールの値へ貼り直す |
 | 応答が空または HTML | URL が `/exec` で終わっていない、または「アクセス: 全員」でデプロイされていない | デプロイ完了画面の URL をそのまま使う。アクセス権は「デプロイを管理」で確認 |
-| `log` に行はあるが `mailed` が `no` | `filter` シートで落ちている | `reason` 列を見る。`deny:...` なら deny 一致、`no-allow-match` なら allow に未一致 |
+| `log` に行はあるが `mailed` が `no` | `filter` シートで落ちている | `reason` 列を見る。`deny:...` なら deny 一致、`no-allow-match` なら allow に未一致、`empty-body` なら本文が空（MMS の通知など。仕様で転送しない） |
 | `log` に行が増えない | 端末から GAS へ届いていない | SmsForwarder の「Log」画面で送信結果を確認。権限・電池最適化・自動起動を再確認 |
 | メールは来るがラベルが付かない | 「ラベルの付け方」や「固定ラベル名」が空 | `settings` の値を確認。「固定名」なら「固定ラベル名」が必須 |
 | `log` の `from` 列の先頭ゼロが消える | `from` 列の書式が壊れている | 列を「書式なしテキスト」に戻す（値自体は `'` 前置で保存済み） |

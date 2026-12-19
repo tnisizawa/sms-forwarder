@@ -82,6 +82,7 @@ Google 側を先に済ませると、スマホ側の入力値がすべて入っ�
 | allow | body | 認証\|コード\|code | 認証系だけ通す |
 
 - `type`: `allow` / `deny`、`field`: `from` / `body` / `device` / `sim`、`pattern`: 正規表現
+- 本文が空のメッセージ（MMS の通知など）は、この設定に関係なく転送しない
 - deny が先に評価され、一致したら捨てる
 - allow 行が 1 つも無ければ全部通す。あれば allow に一致したものだけ通す
 - 判定結果は `log` シートの `reason` 列に残る
