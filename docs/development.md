@@ -28,6 +28,7 @@ clasp -P .clasp-dist.json push      # 配布版（バージョンを上げて開
 
 ```bash
 npm test          # Node のユニットテスト（VM 上で gas/*.js を実行）
+python -m pytest test/  # 端末自動設定スクリプトのテスト
 clasp push        # 開発版のバインドスクリプトへ反映（HEAD）
 ```
 
@@ -61,21 +62,9 @@ clasp update-deployment <deploymentId> -d "変更内容"     # 既存デプロ�
 台数が多いときは、USB でつないだ端末に SmsForwarder のインストールから設定・Test 送信までを
 [`tools/provision_phone.py`](../tools/provision_phone.py) で済ませられます。
 
-```bash
-python tools/provision_phone.py --identify   # SIM の番号を読み、台帳から端末名・SIM 名を出すだけ
-python tools/provision_phone.py              # インストール〜設定〜Test 送信まで
-python tools/provision_phone.py --device C4 --sim1 A --sim2 B   # 名前を直接指定
-```
-
-- 前提: 端末の USB デバッグを許可済み（`adb devices` で `device`）。adb は `winget install --id Google.PlatformTools -e`
-- 台帳と転送先スプレッドシートの ID は `~/Dropbox/.config/sms-forwarder/provision.json` に置き、リポジトリには書きません
-- 端末名・SIM 名は、挿さっている SIM の電話番号を台帳と照合して決めます。台帳と食い違うと止まります。SIM に番号が書き込まれていない端末（読めない）もあるので、そのときは `--device` / `--sim1` / `--sim2` で直接指定します
-- アプリ内の設定は UI を adb で操作して入れます。文字は [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)（PC から文字を流し込むキーボード）で入れるので、かな・英字とも端末のキーボードに左右されません。入力の間だけ既定のキーボードを切り替え、終わったら元に戻します（アプリは入れたまま残します）
-- 文字サイズを大きくしている端末は、操作の間だけ小さくして、終わったら元に戻します
-- Play プロテクトが SmsForwarder を「有害なアプリ」としてブロックする端末があります。`--allow-unverified` を付けると、インストールの間だけ USB インストールの検査を外し、終わったら元に戻します
-- スマホが Wi-Fi でインターネットにつながっていないと最初に止まります。Test が `log` シートに届いたかも行数で確かめ、届かなければ失敗として止まります
-- 作成済みの Sender / Rule は作り直さないので、途中で止まっても再実行で続きから進みます
-- 最後に実 SMS を 1 通送り、`SMS/<SIM名>` のラベルで届くことを確かめます
+Python 標準ライブラリと adb で動きます。準備・引数・実行後の確認は [USB で自動設定する（任意）](setup.md#usb-で自動設定する任意) を見てください。
+アプリ内の設定は adb で画面を操作して入れます。文字入力には [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) を使います。
+操作中に変更した既定のキーボード・文字サイズは終了時に元に戻します（ADBKeyBoard はインストールしたまま残します）。
 
 ## 注意
 

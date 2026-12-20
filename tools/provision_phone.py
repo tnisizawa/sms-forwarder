@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 """USB でつないだ Android 端末に SmsForwarder を入れ、この GAS へ転送する設定まで済ませる。
 
-    python tools/provision_phone.py --identify   # SIM 番号を読み、台帳から端末名・SIM 名を出すだけ
-    python tools/provision_phone.py              # インストール〜設定〜Test 送信まで
-    python tools/provision_phone.py --device C4 --sim1 A --sim2 B   # 台帳を使わず名前を直接指定
+    python tools/provision_phone.py --identify
+    python tools/provision_phone.py --url "<ウェブアプリURL>/exec" --token "<合言葉>" --device "<端末名>" --sim1 "<SIM名>"
 
 前提:
+- Python 3.10 以上と adb が使えること
 - 端末は USB デバッグ許可済み（adb devices で device になっている）
-- 個人の設定は ~/Dropbox/.config/sms-forwarder/provision.json（リポジトリに置かない）
-    {"ledger_spreadsheet": "<台帳ID>", "ledger_sheet": "TelNo",
-     "forwarder_spreadsheet": "<settings シートのあるスプシID>"}
-  台帳は A 列 = SIM 名、D 列 = 電話番号、F 列 = 端末名
-- スプシの読み取りは google-workspace スキルの sheets_rest.py を使う
+- 挿さっている SIM のスロットごとに --sim1 / --sim2 を指定する（--identify で確認できる）
 
 アプリ内の設定は SmsForwarder の UI を adb で操作して入れる（アプリの保存領域には root なしで書けないため）。
 既にある Sender / Rule は作り直さない。
@@ -39,8 +35,6 @@ PKG = "cn.ppps.forwarder"
 SENDER_NAME = "gas-sms"
 WEB_PARAMS = ("token={token}&device=[device_mark]&sim=[card_slot]&from=[from]"
               "&body=[org_content]&received_at=[receive_time]")
-CONFIG = Path.home() / "Dropbox/.config/sms-forwarder/provision.json"
-SHEETS_CLI = Path.home() / ".claude/skills/google-workspace/scripts/sheets_rest.py"
 PERMS = ["RECEIVE_SMS", "READ_SMS", "SEND_SMS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS",
          "READ_CALL_LOG", "READ_CONTACTS", "POST_NOTIFICATIONS"]
 
@@ -98,7 +92,7 @@ def pick_device(serial: str | None) -> str:
     return rows[0][0]
 
 
-# ---------- SIM と台帳 ----------
+# ---------- SIM ----------
 
 def sim_slots(adb: Adb) -> list[tuple[int, int]]:
     """[(slotIndex, subId)] 挿さっている SIM だけ"""
@@ -141,61 +135,11 @@ def line1_numbers(adb: Adb, subs: list[int]) -> dict[int, str]:
     return {sub: "" for sub in subs}
 
 
-def norm_tel(s: str) -> str:
-    s = re.sub(r"\D", "", s)
-    return "0" + s[2:] if s.startswith("81") and len(s) > 10 else s
-
-
-def sheets(*args: str) -> list[dict]:
-    r = subprocess.run([sys.executable, str(SHEETS_CLI), *args, "--json"], capture_output=True,
-                       text=True, encoding="utf-8")
-    if r.returncode != 0:
-        raise RuntimeError("sheets_cli failed: " + r.stderr.strip())
-    return json.loads(r.stdout)
-
-
-def ledger_lookup(cfg: dict, numbers: list[str]) -> dict[str, list[str]]:
-    rows = sheets("-s", cfg["ledger_spreadsheet"], "read", "--sheet", cfg["ledger_sheet"], "--range", "A1:H400")
-    hit = {}
-    for r in rows:
-        v = r["values"] + [""] * 8
-        if norm_tel(v[3]) in numbers:
-            hit[norm_tel(v[3])] = v
-    return hit
-
-
-def forwarder_settings(cfg: dict) -> tuple[str, str]:
-    rows = sheets("-s", cfg["forwarder_spreadsheet"], "read", "--sheet", "settings", "--range", "A1:B30")
-    kv = {(r["values"] + ["", ""])[0]: (r["values"] + ["", ""])[1] for r in rows}
-    token, url = kv.get("合言葉*", ""), kv.get("ウェブアプリURL*", "")
-    if not token or not url.endswith("/exec"):
-        sys.exit("settings シートの 合言葉* / ウェブアプリURL* が読めません")
-    return token, url
-
-
-def identify(adb: Adb, cfg: dict | None) -> tuple[str, dict[int, str], list[str]]:
+def identify(adb: Adb) -> dict[int, str]:
+    """挿さっている SIM の 0 始まりのスロット番号と電話番号（読めない場合は空文字）。"""
     slots = sim_slots(adb)
     by_sub = line1_numbers(adb, [sub for _, sub in slots])
-    nums = {slot: norm_tel(by_sub[sub]) for slot, sub in slots}
-    warn = []
-    hit = ledger_lookup(cfg, [n for n in nums.values() if n]) if cfg else {}
-    names, devices = {}, set()
-    for slot, n in nums.items():
-        v = hit.get(n)
-        if v:
-            # F 列 = スマホ、G 列 = SIM。G に端末名があれば SIM はそちらに挿さっている（- は F と同じ端末）
-            dev = v[6] if v[6] not in ("", "-") else v[5]
-            names[slot] = v[0]
-            devices.add(dev)
-            log(f"SIM{slot + 1}: {n} -> 台帳 {v[0]}（{v[7]} 端末 {dev}）")
-        else:
-            log(f"SIM{slot + 1}: {n or '番号を読めず'} -> 台帳に無し")
-            warn.append(f"SIM{slot + 1} が台帳に無い")
-    devices.discard("")
-    devices.discard("-")
-    if len(devices) > 1:
-        warn.append("SIM ごとに台帳の端末名が違う: " + ", ".join(sorted(devices)))
-    return (sorted(devices)[0] if devices else ""), names, warn
+    return {slot: by_sub[sub] for slot, sub in slots}
 
 
 # ---------- UI 操作 ----------
@@ -444,7 +388,7 @@ class adb_keyboard:
 
 # ---------- 手順 ----------
 
-APK_CACHE = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "agent-work/sms-forwarder/apk"
+APK_CACHE = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "sms-forwarder/apk"
 
 
 def fetch_apk(abi: str) -> tuple[Path, str]:
@@ -740,58 +684,61 @@ def _configure(adb: Adb, device: str, sims: dict[int, str], token: str, url: str
         log("Rule 作成（Any SIM / All → gas-sms）")
 
 
-def device_log_rows(cfg: dict, device: str) -> list[list[str]]:
-    rows = sheets("-s", cfg["forwarder_spreadsheet"], "read", "--sheet", "log", "--range", "A2:H5000")
-    return [r["values"] + [""] * 8 for r in rows if (r["values"] + [""] * 3)[2] == device]
+def provision(adb: Adb, device: str, sims: dict[int, str], token: str, url: str, allow_unverified: bool) -> None:
+    """インストールから設定・Test 送信までを行う。"""
+    require_wifi(adb)
+    with screen_awake(adb):
+        install(adb, allow_unverified)
+        grant(adb)
+        configure(adb, device, sims, token, url, allow_unverified)
+    log("log シートに Test の行が増えたか確かめてください")
+    log("実 SMS を1通送って SMS/<SIM名> ラベルで届くか確かめてください")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--serial")
-    ap.add_argument("--identify", action="store_true", help="SIM と台帳の照合だけ")
-    ap.add_argument("--device", help="端末名（省略時は台帳から）")
+    ap.add_argument("--identify", action="store_true", help="SIM スロットと番号の確認だけ")
+    ap.add_argument("--url", help="ウェブアプリURL（/exec で終わるURL）")
+    ap.add_argument("--token", help="合言葉")
+    ap.add_argument("--device", help="端末名")
     ap.add_argument("--sim1")
     ap.add_argument("--sim2")
-    ap.add_argument("--yes", action="store_true", help="台帳との食い違いがあっても続ける")
     ap.add_argument("--allow-unverified", action="store_true",
                     help="Play プロテクトに止められたら USB インストール検査を一時的に外して入れる（入れた後に戻す）")
     a = ap.parse_args()
 
-    cfg = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else None
+    if not a.identify:
+        for name, value in (("--url", a.url), ("--token", a.token), ("--device", a.device)):
+            if not value or not value.strip():
+                sys.exit(f"{name} を指定してください")
+        if not a.url.endswith("/exec"):
+            sys.exit("--url は /exec で終わるURLを指定してください")
+        # 手順メールの置き換え欄（<端末名> など）のまま実行すると、その名前で Sender が作られて再実行でも直らない
+        for name, value in (("--device", a.device), ("--sim1", a.sim1), ("--sim2", a.sim2)):
+            if value and ("<" in value or ">" in value):
+                sys.exit(f"{name} の {value} を実際の名前に置き換えてください")
+
     adb = Adb(pick_device(a.serial))
     model = adb.sh("getprop ro.product.model").strip()
     log(f"端末: {adb.serial} {model} Android {adb.sh('getprop ro.build.version.release').strip()}")
-
-    device, sims, warn = identify(adb, cfg)
-    device = a.device or device
-    for i, v in ((0, a.sim1), (1, a.sim2)):
-        if v:
-            sims[i] = v
-    log(f"=> 端末名 {device or '?'} / " + " ".join(f"SIM{s + 1}={v}" for s, v in sorted(sims.items())))
-    for w in warn:
-        log("注意: " + w)
+    numbers = identify(adb)
+    for slot, number in numbers.items():
+        log(f"SIM{slot + 1}: {number or '番号を読めず'}")
     if a.identify:
         return
-    if not device or not sims:
-        sys.exit("端末名か SIM 名が決まりません。--device / --sim1 / --sim2 で指定してください")
-    if warn and not a.yes and not a.device:  # 名前を直接指定したときは台帳照合の結果で止めない
-        sys.exit("台帳と食い違いがあるので止めました。確認して --yes か名前の直接指定で再実行してください")
-    if not cfg:
-        sys.exit(f"{CONFIG} がありません")
 
-    require_wifi(adb)
-    token, url = forwarder_settings(cfg)
-    with screen_awake(adb):
-        install(adb, a.allow_unverified)
-        grant(adb)
-        before = len(device_log_rows(cfg, device))
-        configure(adb, device, sims, token, url, a.allow_unverified)
-    after = device_log_rows(cfg, device)
-    if len(after) <= before:
-        sys.exit("Test 送信が log に届いていません。スマホのネットワークと Sender の URL を確認してください")
-    v = after[-1]
-    log(f"Test 到着: {v[0]} device={v[2]} mailed={v[5]}")
-    log("完了。実 SMS を1通送って SMS/<SIM名> ラベルで届くか確認してください")
+    sims = {slot: name for slot, name in ((0, a.sim1), (1, a.sim2)) if name and name.strip()}
+    for slot in numbers:
+        if slot not in (0, 1):
+            sys.exit(f"SIM{slot + 1} は自動設定に対応していません")
+        if slot not in sims:
+            sys.exit(f"SIM{slot + 1} の名前を --sim{slot + 1} で指定してください")
+    if not sims:
+        sys.exit("SIM 名を --sim1 / --sim2 で指定してください")
+
+    log(f"=> 端末名 {a.device} / " + " ".join(f"SIM{s + 1}={v}" for s, v in sorted(sims.items())))
+    provision(adb, a.device, sims, a.token, a.url, a.allow_unverified)
 
 
 if __name__ == "__main__":

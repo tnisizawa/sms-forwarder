@@ -132,6 +132,55 @@ SmsForwarder の APK を GitHub Releases からインストールします（「
 同じ番号からのメールは Gmail で1つのスレッド（会話）にまとまり、番号が違うと別スレッドになります。
 届かないときは [トラブルシューティング](troubleshooting.md) へ。
 
+## USB で自動設定する（任意）
+
+PC と USB ケーブルがあれば、SmsForwarder のインストールから設定・Test 送信までを自動で進められます。
+先に手順 1〜5 を済ませ、URL と合言葉が入った手順メールを用意してください。
+
+1. PC に Python 3.10 以上と adb（Android Platform Tools）を入れます。Windows では adb を次のコマンドで入れられます。
+
+   ```powershell
+   winget install --id Google.PlatformTools -e
+   ```
+
+   ターミナルを開き直し、`python --version` と `adb version` で使えることを確かめます。
+2. [このリポジトリ](https://github.com/tnisizawa/sms-forwarder)を開き、「Code」→「Download ZIP」でダウンロードします。
+   ZIP を展開し、`tools` フォルダのある場所でターミナルを開きます。Git が使える場合は次でも入手できます。
+
+   ```bash
+   git clone https://github.com/tnisizawa/sms-forwarder.git
+   cd sms-forwarder
+   ```
+
+3. スマホの開発者向けオプションで「USB デバッグ」を ON にし、Wi-Fi でインターネットにつなぎます。
+   USB ケーブルで PC に接続し、スマホに「USB デバッグを許可しますか？」と出たら許可します。
+   `adb devices` を実行し、端末の状態が `device` になっていることを確かめます。
+4. SIM のスロットを確認します。番号が読めない場合でも、挿さっているスロットは表示されます。
+
+   ```bash
+   python tools/provision_phone.py --identify
+   ```
+
+   複数の端末を接続している場合は、確認と設定の両方のコマンドに `--serial "<端末のシリアル>"` を追加します。
+   シリアルは `adb devices` で確認できます。
+5. PC で手順メールを開き、自動設定のコマンドをコピーします。端末名と SIM 名を置き換えて実行します。
+   コマンドの形は次のとおりです。URL は `/exec` で終わる公開 URL、合言葉は settings の値です。
+
+   ```bash
+   python tools/provision_phone.py --url "<ウェブアプリURL>" --token "<合言葉>" --device "<端末名>" --sim1 "<SIM名>"
+   ```
+
+   SIM2 にも挿さっている場合は `--sim2 "<SIM2の名前>"` を追加します。SIM2 だけの場合は `--sim1` の代わりに `--sim2` を使います。
+   手順メールにコマンドがない場合は URL の設定を確かめてください。合言葉に引用符などシェルで解釈される文字が入っている場合は、上の「6. スマホ側を設定する」の手作業で設定してください。
+6. Play プロテクトにインストールを止められ、USB インストールの検査を一時的に外してよい場合は、
+   コマンドに `--allow-unverified` を追加して再実行します。APK のインストール中だけ検査を外し、終了時に元の設定へ戻します。
+7. 自動設定が終わったら、スプレッドシートの `log` シートに Test の行が増えたことを確認します。
+   最後に別の電話から実 SMS を1通送り、メールが届くことを確認します。
+
+新規インストール時は常に最新リリースの SmsForwarder を取得します。画面の自動操作なので、機種やアプリの版によっては失敗することがあります。
+途中で止まったら上の「6. スマホ側を設定する」の手作業で設定できます。PIN 入力を求められたときはスマホで解除してください。
+作成済みの Sender / Rule は作り直しません。URL や合言葉を変えた場合は、作成済みの `gas-sms` Sender を手で修正するか、削除してから自動設定を実行してください。
+
 ## 複数台に増やすとき
 
 設定をファイル経由で複製できます。左上「≡」→「**Client**」→「**OneKey Clone**」→

@@ -6,6 +6,67 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { loadLib, loadApp } = require('./helper');
 
+test('buildProvisionCommand_ includes the deployed URL and token in a single command', () => {
+  const { buildProvisionCommand_ } = loadLib();
+  assert.equal(buildProvisionCommand_('https://example.invalid/exec', 'dummy-token'),
+    'python tools/provision_phone.py --url "https://example.invalid/exec" --token "dummy-token" --device "<端末名>" --sim1 "<SIM名>"');
+});
+
+test('buildProvisionCommand_ passes a token beginning with a hyphen as a value', () => {
+  const { buildProvisionCommand_ } = loadLib();
+  assert.ok(buildProvisionCommand_('https://example.invalid/exec', '--dummy').includes('--token="--dummy"'));
+});
+
+test('buildProvisionCommand_ omits commands for undeployed URLs', () => {
+  const { buildProvisionCommand_ } = loadLib();
+  for (const url of ['', null, 'https://example.invalid/dev', 'https://example.invalid/exec\n']) {
+    assert.equal(buildProvisionCommand_(url, 'dummy-token'), '');
+  }
+});
+
+test('buildProvisionCommand_ omits values that cannot be safely pasted into a shell', () => {
+  const { buildProvisionCommand_ } = loadLib();
+  for (const token of ['', 'a"b', 'a$b', 'a`b', 'a\\b', 'a!b', 'a%b', 'a\nb']) {
+    assert.equal(buildProvisionCommand_('https://example.invalid/exec', token), '');
+  }
+  assert.equal(buildProvisionCommand_('https://example.invalid/$value/exec', 'dummy-token'), '');
+});
+
+test('sendSetupMail_ adds the optional command to both MIME alternatives only when available', () => {
+  const raws = [];
+  const { sendSetupMail_ } = loadApp({
+    Utilities: {
+      getUuid: () => 'dummy-boundary',
+      Charset: { UTF_8: 'UTF-8' },
+      base64Encode: encodeBase64,
+      base64EncodeWebSafe: value => Buffer.from(value, 'utf8').toString('base64url'),
+    },
+    Gmail: { Users: { Messages: { send: req => raws.push(req.raw) } } },
+  });
+  for (const url of ['https://example.invalid/exec', 'https://example.invalid/dev']) {
+    sendSetupMail_('recipient', 'dummy-token', url);
+    const mime = Buffer.from(raws.at(-1), 'base64url').toString('utf8');
+    const subject = mime.match(/^Subject: =\?UTF-8\?B\?(.+?)\?=/m)[1];
+    assert.equal(Buffer.from(subject, 'base64').toString('utf8'), '[SMS転送] スマホ側の設定手順（トークン入り）');
+    const [, plainPart, htmlPart] = mime.split('--sms-forwarder-dummyboundary');
+    assert.match(plainPart, /6\. SMS を 1 通送って届けば完了/);
+    assert.match(htmlPart, /<h3>6\. 確認<\/h3>/);
+    const command = 'python tools/provision_phone.py --url "https://example.invalid/exec" --token "dummy-token" --device "<端末名>" --sim1 "<SIM名>"';
+    if (url.endsWith('/exec')) {
+      assert.ok(plainPart.includes(command));
+      assert.ok(htmlPart.includes(command.replaceAll('<', '&lt;').replaceAll('>', '&gt;')));
+      for (const part of [plainPart, htmlPart]) {
+        assert.ok(part.includes('docs/setup.md#usb-で自動設定する任意'));
+      }
+    } else {
+      for (const part of [plainPart, htmlPart]) {
+        assert.ok(!part.includes('tools/provision_phone.py'));
+        assert.ok(!part.includes('自動設定する'));
+      }
+    }
+  }
+});
+
 test('simName_ extracts a note from a SIM slot', () => {
   const { simName_ } = loadLib();
   assert.equal(simName_('SIM1_a'), 'a');
@@ -49,6 +110,17 @@ test('judge_ rejects a matching deny rule before allow rules', () => {
 test('judge_ accepts all messages when there are no allow rules', () => {
   const { judge_ } = loadLib();
   assert.equal(judge_({ body: 'hello' }, []).pass, true);
+});
+
+test('judge_ rejects an empty or whitespace-only body before any rule', () => {
+  const { judge_ } = loadLib();
+  const allow = [{ type: 'allow', field: 'from', pattern: '.' }];
+  for (const body of ['', ' \n\t', null]) {
+    const result = judge_({ from: '9400281796364984', body }, allow);
+    assert.equal(result.pass, false);
+    assert.equal(result.reason, 'empty-body');
+  }
+  assert.equal(judge_({ from: '1', body: 'x' }, []).pass, true);
 });
 
 test('judge_ accepts a matching allow rule', () => {
