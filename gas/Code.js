@@ -422,6 +422,9 @@ function setup() {
  */
 function sendSetupMail_(to, token, url) {
   var deployed = url && /\/exec$/.test(url);
+  var provisionCommand = buildProvisionCommand_(url, token);
+  var provisionGuide = 'https://github.com/tnisizawa/sms-forwarder/blob/main/docs/setup.md#usb-で自動設定する任意';
+  var provisionNote = 'PC で準備を済ませ、端末名と SIM 名を置き換えて次のコマンドを実行します。SIM2 を使うときは詳しい手順を確認してください。';
   var webParams = 'token=' + token +
     '&device=[device_mark]&sim=[card_slot]&from=[from]&body=[org_content]&received_at=[receive_time]';
   var esc = function (s) {
@@ -466,6 +469,11 @@ function sendSetupMail_(to, token, url) {
   h.push('<p>「RULES」タブ → 右上「+」。「Select Sender」にさっき作った Sender、「Field」は「All」、「SIM Slot」は「<b>Any SIM</b>」のまま（両 SIM が対象。片方だけに変えるともう一方の SMS が転送されません）、「Enable This Forwarding Rule」を ON にして「Save」。</p>');
   h.push('<h3>6. 確認</h3>');
   h.push('<p>別の電話から SMS を 1 通送り、<b>[SMS] 番号</b> という件名のメールが届けば完了です。届かないときはスプレッドシートの <b>log</b> シートに理由が残ります。</p>');
+  if (provisionCommand) {
+    h.push('<h3>（任意）PC と USB で自動設定する</h3>');
+    h.push('<p><a href="' + provisionGuide + '">詳しい手順</a>を確認してください。' + provisionNote + '</p>');
+    h.push(box(provisionCommand));
+  }
   h.push('<hr><p style="font-size:13px;color:#666">転送ルールは <b>filter</b> シート、宛先・ラベル・合言葉は <b>settings</b> シートで変更できます。合言葉を作り直すときは値を消して setup を再実行してください。</p>');
   h.push('</div>');
 
@@ -486,6 +494,10 @@ function sendSetupMail_(to, token, url) {
     '5. RULES → + → Select Sender=gas-sms / Field=All / SIM Slot=Any SIM / Enable ON → Save',
     '6. SMS を 1 通送って届けば完了（件名 [SMS] 番号。同じ番号は1スレッドにまとまる）',
   ].join('\n');
+  if (provisionCommand) {
+    plain += '\n\n（任意）PC と USB で自動設定する\n' +
+      '詳しい手順: ' + provisionGuide + '\n' + provisionNote + '\n' + provisionCommand;
+  }
 
   var boundary = 'sms-forwarder-' + Utilities.getUuid().replace(/-/g, '');
   var mime = buildMultipartMime_(to, '[SMS転送] スマホ側の設定手順（トークン入り）',

@@ -1,6 +1,19 @@
 /** コードの版。GitHub の Releases / CHANGELOG.md と突き合わせる */
 var VERSION = '1.2.0';
 
+/** 手順メールに載せる、PC からの端末自動設定コマンド。 */
+function buildProvisionCommand_(url, token) {
+  url = String(url || '');
+  token = String(token || '');
+  if (!/\/exec$/.test(url) || !token.trim()) return '';
+  // シェルによって展開や引用符の解釈が変わる値は、手作業の手順に任せる。
+  var unsafe = /["“”$`\\!%\x00-\x1f\x7f]/;
+  if (unsafe.test(url) || unsafe.test(token)) return '';
+  var tokenOption = token.charAt(0) === '-' ? '--token=' : '--token ';
+  return 'python tools/provision_phone.py --url "' + url + '" ' + tokenOption + '"' + token +
+    '" --device "<端末名>" --sim1 "<SIM名>"';
+}
+
 /**
  * SmsForwarder の [card_slot]（"SIM1_a" / "SIM2" など）から備考（ニックネーム）だけを取り出す。
  * 備考が無ければ "SIM1" のようにスロット名をそのまま返す。

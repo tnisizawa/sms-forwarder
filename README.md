@@ -64,6 +64,8 @@ Google 側を先に済ませると、スマホ側の入力値がすべて入っ�
    仕上げに別の電話から SMS を 1 通送り、`[SMS] <番号>` という件名のメールが届けば完了です
 
 画面つきの詳しい手順は **[docs/setup.md](docs/setup.md)** にあります。
+PC と USB ケーブルで端末を設定する場合は、手順メールのコマンドを使って自動設定できます。
+[USB で自動設定する（任意）](docs/setup.md#usb-で自動設定する任意) を見てください。
 2台目以降は SmsForwarder の設定を複製できるので、同じ文書の「複数台に増やすとき」を見てください。
 届かないときは [docs/troubleshooting.md](docs/troubleshooting.md) へ。
 

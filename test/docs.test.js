@@ -66,6 +66,18 @@ test('setup.md covers the URL paste step, the unverified-app warning and the for
   }
 });
 
+test('public setup docs provide a USB provisioning entry point', () => {
+  const setup = read('docs/setup.md');
+  assert.ok(setup.includes('## USB で自動設定する（任意）'));
+  for (const name of ['README.md', 'docs/development.md']) {
+    assert.ok(read(name).includes('setup.md#usb-で自動設定する任意'));
+  }
+  for (const phrase of ['python tools/provision_phone.py --identify', '--url', '--token', '--sim1', '--sim2', '--allow-unverified']) {
+    assert.ok(setup.includes(phrase), 'setup.md missing: ' + phrase);
+  }
+  assert.ok(read('docs/development.md').includes('python -m pytest test/'));
+});
+
 test('updating.md leads with updating the existing deployment and covers manifest plus new files', () => {
   const doc = read('docs/updating.md');
   assert.equal(doc.includes('既存デプロイの更新'), true);

@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- PC と USB ケーブルで Android 端末を自動設定する `tools/provision_phone.py` を公開版として利用できるようにした。
+  手順メールに URL・合言葉入りのコマンドを追加し、README とセットアップ文書に利用手順を載せた
 - 本文が空のメッセージ（MMS の着信通知など。空白・改行だけの場合も含む）は転送しないようにした。
   `filter` シートの設定より先に判定し、`log` には `mailed=no`・`reason=empty-body` で残る。
   以下の MMS 通知の件名・本文に関する変更は、この変更で通常は使われなくなった
