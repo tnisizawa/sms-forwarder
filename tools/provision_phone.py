@@ -714,6 +714,10 @@ def main() -> None:
                 sys.exit(f"{name} を指定してください")
         if not a.url.endswith("/exec"):
             sys.exit("--url は /exec で終わるURLを指定してください")
+        # 手順メールの置き換え欄（<端末名> など）のまま実行すると、その名前で Sender が作られて再実行でも直らない
+        for name, value in (("--device", a.device), ("--sim1", a.sim1), ("--sim2", a.sim2)):
+            if value and ("<" in value or ">" in value):
+                sys.exit(f"{name} の {value} を実際の名前に置き換えてください")
 
     adb = Adb(pick_device(a.serial))
     model = adb.sh("getprop ro.product.model").strip()

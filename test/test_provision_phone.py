@@ -106,6 +106,19 @@ def test_provision_receives_cli_values(monkeypatch, fake_phone, slots, sim_args,
     assert calls == [(adb, "Test device", sims, TOKEN, URL, allow)]
 
 
+@pytest.mark.parametrize("option,extra", [
+    ("--device", ["--device", "<端末名>", "--sim1", "A", "--sim2", "B"]),
+    ("--sim1", ["--sim1", "<SIM名>", "--sim2", "B"]),
+    ("--sim2", ["--sim1", "A", "--sim2", "<SIM名>"]),
+])
+def test_placeholder_names_stop(monkeypatch, fake_phone, option, extra):
+    # 手順メールのコマンドの置き換え欄をそのまま実行すると、その名前で Sender が作られ、再実行でも直らない
+    args = REQUIRED[:4] + (extra if option == "--device" else REQUIRED[4:] + extra)
+    with pytest.raises(SystemExit, match=option):
+        invoke(monkeypatch, args)
+    assert fake_phone[1] == []
+
+
 def test_no_sim_names_stops(monkeypatch, fake_phone):
     monkeypatch.setattr(phone, "sim_slots", lambda adb: [])
     with pytest.raises(SystemExit, match="--sim1.*--sim2"):
