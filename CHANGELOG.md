@@ -3,7 +3,7 @@
 このプロジェクトの版は `gas/lib.js` の `VERSION` 定数と突き合わせられます。
 `settings` シートの「バージョン」行にも同じ番号が表示されます。
 
-## Unreleased
+## 1.3.0
 
 - PC と USB ケーブルで Android 端末を自動設定する `tools/provision_phone.py` を公開版として利用できるようにした。
   手順メールに URL・合言葉入りのコマンドを追加し、README とセットアップ文書に利用手順を載せた

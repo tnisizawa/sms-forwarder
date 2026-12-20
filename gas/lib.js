@@ -1,5 +1,5 @@
 /** コードの版。GitHub の Releases / CHANGELOG.md と突き合わせる */
-var VERSION = '1.2.0';
+var VERSION = '1.3.0';
 
 /** 手順メールに載せる、PC からの端末自動設定コマンド。 */
 function buildProvisionCommand_(url, token) {
